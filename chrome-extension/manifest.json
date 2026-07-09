@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "\u63a2\u57df Cookie \u540c\u6b65",
+  "version": "1.0",
+  "description": "\u81ea\u52a8\u540c\u6b65\u63a2\u57df\u540e\u53f0 Cookie \u5230\u672c\u5730 OA \u77e5\u8bc6\u5e93\u914d\u7f6e\u540e\u53f0",
+  "permissions": ["cookies", "alarms", "storage"],
+  "host_permissions": ["https://agent.tanyuai.com/*", "http://127.0.0.1:8787/*", "http://localhost:8787/*"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "\u63a2\u57df Cookie \u540c\u6b65",
+    "default_popup": "popup.html"
+  },
+  "icons": {
+    "16": "icon16.png",
+    "48": "icon48.png",
+    "128": "icon128.png"
+  }
+}

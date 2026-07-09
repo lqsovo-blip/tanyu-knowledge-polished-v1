@@ -1,0 +1,18 @@
+{
+  "local": {
+    "host": "127.0.0.1",
+    "port": 8787
+  },
+  "server": {
+    "ssh_host": "",
+    "ssh_user": "root",
+    "ssh_port": 22,
+    "remote_dir": "/opt/tanyu-knowledge",
+    "app_host": "127.0.0.1",
+    "app_port": 8787,
+    "domain": "",
+    "https_email": "",
+    "public_mode": "domain",
+    "disable_mode": "maintenance"
+  }
+}

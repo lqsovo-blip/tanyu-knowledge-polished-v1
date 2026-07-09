@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { width: 340px; min-height: 280px; font-family: "Microsoft YaHei", Arial, sans-serif; padding: 14px; background: #fff; }
+h1 { font-size: 14px; margin-bottom: 8px; color: #17202a; }
+.status { padding: 6px 10px; border-radius: 6px; margin-bottom: 8px; font-size: 12px; line-height: 1.4; }
+.status.ok { background: #e8f7ee; color: #087443; }
+.status.error { background: #fff0ed; color: #b42318; }
+.status.off { background: #f3f4f6; color: #6b7280; }
+.status.warn { background: #fef7e0; color: #92400e; }
+.actions { display: flex; gap: 8px; margin-bottom: 10px; }
+.actions button { flex: 1; padding: 8px 4px; border: 1px solid #2563eb; border-radius: 6px; background: #2563eb; color: #fff; font-size: 12px; font-weight: 700; cursor: pointer; }
+.actions button.secondary { background: #fff; color: #2563eb; border-color: #d1d5db; }
+.actions button:disabled { opacity: 0.5; cursor: wait; }
+.platforms { margin-top: 6px; }
+.platform-item { display: flex; align-items: center; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid #f0f0f0; font-size: 12px; }
+.platform-item:last-child { border-bottom: none; }
+.platform-name { font-weight: 600; color: #17202a; min-width: 45px; }
+.platform-info { font-size: 10px; color: #6b7280; max-width: 100px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.platform-status { font-size: 11px; white-space: nowrap; }
+.platform-status.synced { color: #087443; }
+.platform-status.unsynced { color: #9ca3af; }
+.platform-status.expired { color: #b42318; }
+.platform-status.valid { color: #22c55e; }
+.summary { font-size: 11px; color: #6b7280; margin-top: 8px; text-align: center; }
+.summary span { color: #2563eb; font-weight: 700; }
+.verify-info { font-size: 10px; color: #9ca3af; margin-top: 4px; text-align: center; }
+</style>
+</head>
+<body>
+<h1>探域 Cookie 同步</h1>
+<div id="status" class="status off">检查中...</div>
+<div id="skipHint" style="display:none; font-size:11px; color:#92400e; margin-bottom:6px; text-align:center;">Cookie 有效，已跳过同步。点击「强制同步」可覆盖。</div>
+<div class="actions">
+  <button id="syncBtn">同步</button>
+  <button id="verifyBtn" class="secondary">验证</button>
+</div>
+<div class="platforms" id="platforms"></div>
+<div class="summary" id="summary"></div>
+<div class="verify-info" id="verifyInfo"></div>
+<script src="popup.js"></script>
+</body>
+</html>

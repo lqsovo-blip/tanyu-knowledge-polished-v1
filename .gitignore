@@ -1,0 +1,24 @@
+# === 敏感凭据文件（含Cookie/Token/API Key/明文密码） ===
+*.local.json
+
+# === Python 编译缓存 ===
+__pycache__/
+
+# === 大型数据文件 (outputs/) ===
+outputs/*.zip
+outputs/*.json
+outputs/*.csv
+outputs/*.md
+outputs/*.html
+
+# === 运行时数据 ===
+work/*.sqlite
+work/*.err.log
+work/*.out.log
+
+# === 调试脚本 ===
+work/_debug_*.js
+
+# === 系统文件 ===
+.DS_Store
+Thumbs.db

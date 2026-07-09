@@ -1,0 +1,28 @@
+  if (req.method === "POST" && url.pathname === "/api/cookie/sync") {
+    try {
+      const payload = await readJsonBody(req);
+      const rawCookie = String(payload.cookie || "").trim();
+      if (!rawCookie) throw new Error("缺少 Cookie 数据");
+      const cookieMap = parseCookieString(rawCookie);
+      const groupId = cookieMap["tanyu-group-id"];
+      if (!groupId) throw new Error("Cookie 中缺少 tanyu-group-id，无法匹配平台");
+      const presets = await loadCookiePresets();
+      const matched = [];
+      let updated = 0;
+      for (const preset of presets) {
+        if (String(preset.platformId || "") !== groupId) continue;
+        const acctId = cookieMap["tanyu-account-id"] || "";
+        const agentAcct = cookieMap["tanyu-agent-account"] || "";
+        const groupAcct = cookieMap["tanyu-group-account"] || "";
+        preset.configCookie = `tanyu-account-id=${acctId}; tanyu-agent-account=${agentAcct}; tanyu-group-account=${groupAcct}; tanyu-group-id=${groupId}`;
+        preset.hasConfigCookie = Boolean(agentAcct);
+        updated++;
+        matched.push({ id: preset.id, label: preset.label, platformId: preset.platformId });
+      }
+      await saveCookiePresets(presets);
+      sendJson(res, 200, { ok: true, matched: matched.length, updated, platforms: matched });
+    } catch (error) {
+      sendJson(res, 400, { ok: false, error: safeErrorMessage(error) });
+    }
+    return;
+  }
