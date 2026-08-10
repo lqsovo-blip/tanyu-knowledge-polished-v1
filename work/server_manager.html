@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>探域服务总控</title>
+  <style>
+    :root {
+      --bg: #0b1220;
+      --panel: #121a2b;
+      --panel-2: #182338;
+      --border: #243049;
+      --text: #e7eefc;
+      --muted: #8fa3c4;
+      --green: #3dd68c;
+      --red: #ff6b7a;
+      --amber: #f5c542;
+      --blue: #4c8dff;
+      --blue-2: #3a6fd8;
+      --shadow: 0 10px 40px rgba(0, 0, 0, 0.35);
+      --radius: 14px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+      --sans: "Segoe UI", system-ui, -apple-system, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: var(--sans);
+      color: var(--text);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, rgba(76, 141, 255, 0.18), transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, rgba(61, 214, 140, 0.12), transparent 45%),
+        var(--bg);
+    }
+    .wrap { max-width: 1180px; margin: 0 auto; padding: 28px 20px 40px; }
+    header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 20px; flex-wrap: wrap; }
+    h1 { margin: 0 0 6px; font-size: 1.45rem; font-weight: 700; letter-spacing: 0.02em; }
+    .sub { color: var(--muted); font-size: 0.92rem; line-height: 1.6; }
+    .badge {
+      display: inline-flex; align-items: center; gap: 8px; padding: 8px 12px;
+      border-radius: 999px; background: var(--panel); border: 1px solid var(--border);
+      font-size: 0.85rem; color: var(--muted); white-space: nowrap;
+    }
+    .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); box-shadow: 0 0 0 3px rgba(143, 163, 196, 0.15); flex-shrink: 0; }
+    .dot.on { background: var(--green); box-shadow: 0 0 0 3px rgba(61, 214, 140, 0.18); }
+    .dot.off { background: var(--red); box-shadow: 0 0 0 3px rgba(255, 107, 122, 0.15); }
+    .dot.warn { background: var(--amber); box-shadow: 0 0 0 3px rgba(245, 197, 66, 0.15); }
+    .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 16px; }
+    .grid.two { grid-template-columns: 1.2fr 0.8fr; }
+    @media (max-width: 960px) { .grid, .grid.two { grid-template-columns: 1fr; } }
+    .card {
+      background: linear-gradient(180deg, rgba(24, 35, 56, 0.95), rgba(18, 26, 43, 0.98));
+      border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); padding: 18px;
+      display: flex; flex-direction: column;
+    }
+    .card h2 { margin: 0 0 14px; font-size: 1rem; font-weight: 600; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .port-tag {
+      font-family: var(--mono); font-size: 0.72rem; color: var(--muted);
+      background: rgba(76, 141, 255, 0.12); border: 1px solid rgba(76, 141, 255, 0.3);
+      padding: 2px 8px; border-radius: 999px;
+    }
+    .status-row { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 14px; color: var(--muted); font-size: 0.88rem; }
+    .status-row .item { display: inline-flex; align-items: center; gap: 6px; }
+    .status-row strong { color: var(--text); font-weight: 600; }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: auto; }
+    button, .btn {
+      appearance: none; border: 1px solid var(--border); background: var(--panel-2); color: var(--text);
+      border-radius: 10px; padding: 9px 13px; font-size: 0.88rem; cursor: pointer; transition: 0.15s ease;
+    }
+    button:hover:not(:disabled), .btn:hover { border-color: #3a5278; background: #1d2b45; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    button.primary { background: linear-gradient(180deg, var(--blue), var(--blue-2)); border-color: transparent; font-weight: 600; }
+    button.primary:hover:not(:disabled) { filter: brightness(1.06); }
+    button.danger { background: rgba(255, 107, 122, 0.12); border-color: rgba(255, 107, 122, 0.35); color: #ffb3bb; }
+    button.warn { background: rgba(245, 197, 66, 0.1); border-color: rgba(245, 197, 66, 0.35); color: #ffe09a; }
+    a.btn { text-decoration: none; display: inline-flex; align-items: center; }
+    .meta { font-family: var(--mono); font-size: 0.8rem; color: var(--muted); line-height: 1.55; word-break: break-all; }
+    .meta div { margin: 4px 0; }
+    .busy { color: var(--amber); font-size: 0.85rem; min-height: 1.2em; margin-top: 10px; }
+    .log-card { margin-top: 0; }
+    .log-toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 12px; }
+    .tabs { display: inline-flex; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+    .tabs button { border: 0; border-radius: 0; background: transparent; padding: 8px 12px; }
+    .tabs button.active { background: rgba(76, 141, 255, 0.18); color: #cfe0ff; }
+    select {
+      appearance: none; border: 1px solid var(--border); background: var(--panel-2); color: var(--text);
+      border-radius: 10px; padding: 8px 12px; font-size: 0.88rem; cursor: pointer;
+    }
+    .log-view {
+      height: min(50vh, 500px); overflow: auto; background: #070c16; border: 1px solid var(--border);
+      border-radius: 12px; padding: 12px 14px; font-family: var(--mono); font-size: 12.5px;
+      line-height: 1.5; white-space: pre-wrap; word-break: break-word; color: #c9d7f0;
+    }
+    .toast {
+      position: fixed; right: 18px; bottom: 18px; max-width: min(420px, calc(100vw - 36px));
+      background: #152038; border: 1px solid var(--border); color: var(--text); padding: 12px 14px;
+      border-radius: 12px; box-shadow: var(--shadow); opacity: 0; transform: translateY(8px);
+      pointer-events: none; transition: 0.2s ease; z-index: 20; font-size: 0.9rem;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+    .toast.err { border-color: rgba(255, 107, 122, 0.45); }
+    .toast.ok { border-color: rgba(61, 214, 140, 0.4); }
+    .hint { color: var(--muted); font-size: 0.85rem; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>探域知识库 · 服务总控</h1>
+        <div class="sub">管理端口 9888 · 业务服务 8787 · 隧道 smartphrase.xyz · 远程管理 manage.smartphrase.xyz</div>
+      </div>
+      <div class="badge" id="managerBadge">
+        <span class="dot on"></span>
+        <span>控制台在线</span>
+      </div>
+    </header>
+
+    <div class="grid">
+      <section class="card" id="card-app">
+        <h2>业务服务 <span class="port-tag" id="appPortLabel">:8787</span></h2>
+        <div class="status-row">
+          <div class="item"><span class="dot" id="appDot"></span> 状态：<strong id="appState">检测中…</strong></div>
+          <div class="item">PID：<strong id="appPid">-</strong></div>
+          <div class="item">健康：<strong id="appHealth">-</strong></div>
+          <div class="item">启动：<strong id="appStarted">-</strong></div>
+        </div>
+        <div class="actions">
+          <button class="primary" data-svc="app" data-act="start">启动</button>
+          <button class="danger" data-svc="app" data-act="stop">停止</button>
+          <button class="warn" data-svc="app" data-act="restart">重启</button>
+          <a class="btn" id="btnOpen" href="http://127.0.0.1:8787/" target="_blank" rel="noopener">打开工作台</a>
+          <button id="btnRefresh">刷新状态</button>
+        </div>
+        <div class="busy" id="busy-app"></div>
+      </section>
+
+      <section class="card" id="card-cloudflared">
+        <h2>Cloudflare 隧道 <span class="port-tag">smartphrase.xyz</span></h2>
+        <div class="status-row">
+          <div class="item"><span class="dot" id="cfDot"></span> 状态：<strong id="cfState">检测中…</strong></div>
+          <div class="item">PID：<strong id="cfPid">-</strong></div>
+          <div class="item">服务：<strong id="cfService">Cloudflared</strong></div>
+        </div>
+        <div class="actions">
+          <button class="primary" data-svc="cloudflared" data-act="start">启动</button>
+          <button class="danger" data-svc="cloudflared" data-act="stop">停止</button>
+          <button class="warn" data-svc="cloudflared" data-act="restart">重启</button>
+          <a class="btn" href="https://smartphrase.xyz/" target="_blank" rel="noopener">访问公网</a>
+        </div>
+        <div class="busy" id="busy-cloudflared"></div>
+      </section>
+
+      <section class="card" id="card-mysql">
+        <h2>MySQL 数据库 <span class="port-tag">:3306</span></h2>
+        <div class="status-row">
+          <div class="item"><span class="dot" id="mysqlDot"></span> 状态：<strong id="mysqlState">检测中…</strong></div>
+          <div class="item">PID：<strong id="mysqlPid">-</strong></div>
+          <div class="item">端口：<strong id="mysqlPort">-</strong></div>
+          <div class="item">服务：<strong id="mysqlService">MySQL-Tanyu</strong></div>
+        </div>
+        <div class="actions">
+          <button class="primary" data-svc="mysql" data-act="start">启动</button>
+          <button class="danger" data-svc="mysql" data-act="stop">停止</button>
+          <button class="warn" data-svc="mysql" data-act="restart">重启</button>
+        </div>
+        <div class="busy" id="busy-mysql"></div>
+      </section>
+    </div>
+
+    <div class="grid two">
+      <section class="card log-card">
+        <h2>实时日志</h2>
+        <div class="log-toolbar">
+          <select id="logSource">
+            <option value="app">业务服务日志</option>
+            <option value="cloudflared">隧道日志（cloudflared）</option>
+            <option value="mysql">MySQL 日志</option>
+          </select>
+          <div class="tabs" id="logTabs">
+            <button data-type="out" class="active">stdout</button>
+            <button data-type="err">stderr</button>
+            <button data-type="manager">manager</button>
+          </div>
+          <button id="btnClearLog">清空当前日志</button>
+          <a class="btn" id="btnDownload" href="/api/logs/download?type=out" download>下载</a>
+          <button id="btnScrollEnd">滚到底部</button>
+          <label class="hint" style="display:inline-flex;align-items:center;gap:6px;">
+            <input type="checkbox" id="autoScroll" checked /> 自动滚动
+          </label>
+        </div>
+        <div class="log-view" id="logView">连接日志流…</div>
+      </section>
+
+      <section class="card">
+        <h2>路径与配置</h2>
+        <div class="meta" id="metaBox">
+          <div>加载中…</div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <div id="loginOverlay" style="position:fixed;inset:0;z-index:9999;display:none;align-items:center;justify-content:center;background:rgba(8,12,22,.94);">
+  <form id="loginForm" style="background:#121a2b;border:1px solid #243049;border-radius:12px;padding:28px 24px;width:340px;box-sizing:border-box;">
+    <h2 style="font-size:18px;margin:0 0 6px;color:#e7eefc;">探域服务总控</h2>
+    <p style="color:#8fa3c4;font-size:13px;margin:0 0 16px;">此总控已启用访问令牌，请输入令牌继续</p>
+    <input id="loginPwd" type="password" placeholder="访问令牌" style="width:100%;padding:10px 12px;border-radius:8px;border:1px solid #2c3a58;background:#0f1729;color:#e7eefc;font-size:14px;margin-bottom:14px;box-sizing:border-box;" />
+    <button type="submit" style="width:100%;padding:10px;border:0;border-radius:8px;background:#2563eb;color:#fff;font-size:14px;cursor:pointer;">进入总控</button>
+  </form>
+</div>
+<div class="toast" id="toast"></div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let busy = false;
+    let logSource = "app";
+    let logType = "out";
+    let es = null;
+    let statusTimer = null;
+    let actionBusy = {};
+
+    function getToken() {
+      let t = sessionStorage.getItem("managerToken");
+      if (!t) {
+        const sp = new URLSearchParams(location.search);
+        t = sp.get("token") || "";
+        if (t) {
+          sessionStorage.setItem("managerToken", t);
+          history.replaceState(null, "", location.pathname);
+        }
+      }
+      return t;
+    }
+
+    function toast(msg, kind = "ok") {
+      const el = $("toast");
+      el.textContent = msg;
+      el.className = `toast show ${kind`;
+      clearTimeout(toast._t);
+      toast._t = setTimeout(() => { el.className = "toast"; }, 2800);
+    }
+
+    function setActionBusy(svc, on, text = "") {
+      actionBusy[svc] = on;
+      $(`busy-${svc`).textContent = text;
+      document.querySelectorAll(`#card-${svc button[data-svc]`).forEach((b) => {
+        b.disabled = on;
+      });
+      if (svc === "app") $("btnOpen").style.pointerEvents = on ? "none" : "";
+    }
+
+        async function api(path, options = {}) {
+      const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
+      const tk = getToken();
+      if (tk) headers["X-Manager-Token"] = tk;
+      const resp = await fetch(path, { ...options, headers });
+      let data = null;
+      const ct = resp.headers.get("content-type") || "";
+      if (ct.includes("application/json")) data = await resp.json();
+      else data = { ok: resp.ok, message: await resp.text() };
+      if (resp.status === 401) {
+        const err = new Error((data && data.message) || "需要访问令牌");
+        err.authRequired = true;
+        err.data = data;
+        throw err;
+      }
+      if (!resp.ok && data && data.ok === false) {
+        const err = new Error(data.message || `HTTP ${resp.status}`);
+        err.data = data;
+        throw err;
+      }
+      return data;
+    }
+
+    function svcDotState(svc) {
+      const s = svc.state || "";
+      if (svc.running && (svc.portOpen === null || svc.portOpen)) return { cls: "on", label: "运行中" };
+      if (svc.running) return { cls: "warn", label: "运行中（端口未就绪）" };
+      if (s === "START_PENDING") return { cls: "warn", label: "启动中…" };
+      if (s === "STOP_PENDING") return { cls: "warn", label: "停止中…" };
+      return { cls: "off", label: "已停止" };
+    }
+
+    function renderOverview(data) {
+      const services = data.services || {};
+
+      const app = services.app || {};
+      const listening = !!app.listening;
+      const running = !!app.running;
+      const healthOk = app.health && app.health.ok;
+      let label = "已停止", cls = "off";
+      if (running && listening && healthOk) { label = "运行中"; cls = "on"; }
+      else if (running && listening) { label = "端口已开（健康检查异常）"; cls = "warn"; }
+      else if (running && !listening) { label = "进程在但端口未就绪"; cls = "warn"; }
+      $("appDot").className = `dot ${cls`;
+      $("appState").textContent = label;
+      $("appPid").textContent = app.pid || "-";
+      $("appHealth").textContent = healthOk
+        ? `OK (${app.health.status)`
+        : app.health ? `失败 ${app.health.error || app.health.status || ""` : listening ? "未响应" : "-";
+      $("appStarted").textContent = app.startedAt || "-";
+      $("appPortLabel").textContent = `:${app.port || 8787`;
+      if (app.workbenchUrl) $("btnOpen").href = app.workbenchUrl;
+
+      const cf = services.cloudflared || {};
+      const cfS = svcDotState(cf);
+      $("cfDot").className = `dot ${cfS.cls`;
+      $("cfState").textContent = cf.state ? `${cfS.label`（${cf.state`）` : "未知";
+      $("cfPid").textContent = cf.pid || "-";
+      $("cfService").textContent = cf.serviceName || "Cloudflared";
+
+      const mysql = services.mysql || {};
+      const myS = svcDotState(mysql);
+      $("mysqlDot").className = `dot ${myS.cls`;
+      $("mysqlState").textContent = mysql.state ? `${myS.label`（${mysql.state`）` : "未知";
+      $("mysqlPid").textContent = mysql.pid || "-";
+      $("mysqlPort").textContent = mysql.portOpen ? `开放 :${mysql.port` : mysql.port ? `未开放 :${mysql.port` : "-";
+      $("mysqlService").textContent = mysql.serviceName || "MySQL-Tanyu";
+
+      const m = data.manager || {};
+      const cfg = data.config || {};
+      $("metaBox").innerHTML = [
+        `<div>管理端：${escapeHtml(m.url || "")` · PID ${m.pid || "-"` · uptime ${m.uptimeSec ?? "-"`s</div>`,
+        `<div>项目根：${escapeHtml(m.root || "")`</div>`,
+        `<div>业务脚本：${escapeHtml(app.script || "-")`</div>`,
+        `<div>stdout：${escapeHtml((data.logs && data.logs.out) || "-")`</div>`,
+        `<div>stderr：${escapeHtml((data.logs && data.logs.err) || "-")`</div>`,
+        `<div>manager log：${escapeHtml((data.logs && data.logs.manager) || "-")`</div>`,
+        `<div>隧道日志：${escapeHtml(cf.logFile || "-")`</div>`,
+        `<div>MySQL 日志：${escapeHtml(mysql.logFile || "-")`</div>`,
+        `<div>autostart：${cfg.autostart ? "是" : "否"` · 看门狗：${cfg.autostart ? "开" : "关"`</div>`,
+        `<div>更新时间：${escapeHtml(data.time || "")`</div>`,
+      ].join("");
+    }
+
+    function escapeHtml(s) {
+      return String(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+    }
+
+    async function refreshStatus() {
+      try {
+        const data = await api("/api/overview");
+        renderOverview(data);
+      } catch (error) {
+        toast(error.message || String(error), "err");
+      }
+    }
+
+    async function runAction(svc, act) {
+      if (actionBusy[svc]) return;
+      const label = { start: "启动", stop: "停止", restart: "重启" }[act] || act;
+      const hint = act === "start" && svc === "mysql" ? "MySQL 启动需等待 1-3 分钟" : "请稍候";
+      setActionBusy(svc, true, `${label`中…（${hint`）`);
+      try {
+        const data = await api(`/api/service/${svc`/${act`, { method: "POST", body: "{}" });
+        toast(data.message || `${label`完成`, data.ok === false ? "err" : "ok");
+        await refreshStatus();
+      } catch (error) {
+        toast(error.message || `${label`失败`, "err");
+        await refreshStatus();
+      } finally {
+        setActionBusy(svc, false, "");
+      }
+    }
+
+    function appendLog(text, { replace = false } = {}) {
+      const view = $("logView");
+      if (replace) view.textContent = text || "";
+      else view.textContent += text || "";
+      if ($("autoScroll").checked) view.scrollTop = view.scrollHeight;
+    }
+
+    function logApiBase() {
+      return logSource === "app" ? "/api/logs" : "/api/service/logs";
+    }
+
+    function connectLogStream() {
+      if (es) { es.close(); es = null; }
+      $("logView").textContent = "";
+      const params = new URLSearchParams();
+      if (logSource === "app") params.set("type", logType);
+      else params.set("type", logSource);
+
+      const tk2 = getToken();
+      if (tk2) params.set("token", tk2);
+      $("btnDownload").href = `${logApiBase()`/download?${params.toString()`;
+      $("btnClearLog").disabled = logSource !== "app";
+      es = new EventSource(`${logApiBase()`/stream?${params.toString()`);
+
+      es.addEventListener("tail", (ev) => {
+        try {
+          const data = JSON.parse(ev.data);
+          appendLog((data.text || "") + "
+", { replace: true });
+        } catch { /* ignore */ }
+      });
+      es.addEventListener("chunk", (ev) => {
+        try {
+          const data = JSON.parse(ev.data);
+          appendLog(data.text || "");
+        } catch { /* ignore */ }
+      });
+      es.addEventListener("reset", () => appendLog("
+===== log truncated =====
+"));
+      es.onerror = () => { /* browser retries automatically */ };
+    }
+
+    function bindTabs() {
+      $("logTabs").addEventListener("click", (e) => {
+        const btn = e.target.closest("button[data-type]");
+        if (!btn) return;
+        logType = btn.dataset.type;
+        [...$("logTabs").querySelectorAll("button")].forEach((b) => b.classList.toggle("active", b === btn));
+        connectLogStream();
+      });
+    }
+
+    function bindSource() {
+      $("logSource").addEventListener("change", (e) => {
+        logSource = e.target.value;
+        const isApp = logSource === "app";
+        $("logTabs").style.display = isApp ? "" : "none";
+        if (!isApp) $("btnClearLog").disabled = true;
+        connectLogStream();
+      });
+    }
+
+    document.querySelectorAll("button[data-svc]").forEach((b) => {
+      b.onclick = () => runAction(b.dataset.svc, b.dataset.act);
+    });
+    $("btnRefresh").onclick = () => refreshStatus();
+    $("btnScrollEnd").onclick = () => { $("logView").scrollTop = $("logView").scrollHeight; };
+    $("btnClearLog").onclick = async () => {
+      if (busy || logSource !== "app") return;
+      if (!confirm(`确认清空 ${logType` 日志？`)) return;
+      busy = true;
+      try {
+        await api("/api/logs/clear", { method: "POST", body: JSON.stringify({ type: logType }) });
+        toast("日志已清空");
+        connectLogStream();
+      } catch (error) {
+        toast(error.message || "清空失败", "err");
+      } finally {
+        busy = false;
+      }
+    };
+
+    function showLogin() {
+      $("loginOverlay").style.display = "flex";
+      $("loginPwd").focus();
+    }
+    function hideLogin() {
+      $("loginOverlay").style.display = "none";
+    }
+    $("loginForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const pwd = $("loginPwd").value.trim();
+      if (!pwd) return;
+      location.href = "/?token=" + encodeURIComponent(pwd);
+    });
+
+    let authed = false;
+    async function bootstrap() {
+      try {
+        const data = await api("/api/overview");
+        authed = true;
+        hideLogin();
+        renderOverview(data);
+        connectLogStream();
+        statusTimer = setInterval(refreshStatus, 4000);
+      } catch (error) {
+        if (error.authRequired) {
+          sessionStorage.removeItem("managerToken");
+          showLogin();
+        } else {
+          hideLogin();
+          toast(error.message || String(error), "err");
+          statusTimer = setInterval(refreshStatus, 4000);
+        }
+      }
+    }
+
+    bindTabs();
+    bindSource();
+    bootstrap();
+    window.addEventListener("beforeunload", () => {
+      if (es) es.close();
+      if (statusTimer) clearInterval(statusTimer);
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,142 @@
+﻿function setRealtimeLiveChangesCache(key, payload) {
+  realtimeLiveChangesCache.set(key, { at: Date.now(), payload });
+  while (realtimeLiveChangesCache.size > 200) {
+    const first = realtimeLiveChangesCache.keys().next().value;
+    realtimeLiveChangesCache.delete(first);
+  }
+}
+
+function realtimeLiveChangesForUser(user, limit = realtimeLiveChangesDefaultLimit) {
+  const max = Math.max(1, Math.min(realtimeLiveChangesMaxLimit, Number(limit) || realtimeLiveChangesDefaultLimit));
+  const cacheKey = String(user?.id || user?.name || "anon") + ":" + max;
+  const cached = realtimeLiveChangesCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < realtimeLiveChangesCacheTtlMs) {
+    return cached.payload;
+  }
+  const db = realtimeDb();
+  const platformRows = db.prepare("SELECT DISTINCT platform_id FROM live_changes").all();
+  const allowedPlatforms = platformRows
+    .map((row) => String(row.platform_id || ""))
+    .filter((platformId) => platformId && userCanAccessPlatform(user, platformId));
+  const emptyPayload = {
+    changes: [],
+    deletedRefs: [],
+    round: { added: 0, updated: 0, deleted: 0 },
+    totalChanges: 0,
+    truncated: false,
+  };
+  if (!allowedPlatforms.length) {
+    setRealtimeLiveChangesCache(cacheKey, emptyPayload);
+    return emptyPayload;
+  }
+  const perPlatformLimit = Math.max(1, Math.ceil(max / allowedPlatforms.length));
+  const listStmt = db.prepare(
+    "SELECT platform_id, card_id, type, changed_at, change_json FROM live_changes WHERE platform_id = ? ORDER BY changed_at DESC LIMIT ?",
+  );
+  const rawRows = [];
+  for (const platformId of allowedPlatforms) {
+    rawRows.push(...listStmt.all(platformId, perPlatformLimit));
+  }
+  rawRows.sort((a, b) => (a.changed_at < b.changed_at ? 1 : a.changed_at > b.changed_at ? -1 : 0));
+
+  const changes = [];
+  const deletedRefs = [];
+  const round = { added: 0, updated: 0, deleted: 0 };
+  const placeholders = allowedPlatforms.map(() => "?").join(",");
+  const countRows = db.prepare(
+    "SELECT type, COUNT(*) AS n FROM live_changes WHERE platform_id IN (" + placeholders + ") GROUP BY type",
+  ).all(...allowedPlatforms);
+  let totalChanges = 0;
+  for (const row of countRows) {
+    if (row.type === "added") round.added = Number(row.n) || 0;
+    if (row.type === "updated") round.updated = Number(row.n) || 0;
+    if (row.type === "deleted") round.deleted = Number(row.n) || 0;
+    totalChanges += Number(row.n) || 0;
+  }
+  const deletedRows = db.prepare(
+    "SELECT platform_id, card_id FROM live_changes WHERE platform_id IN (" + placeholders + ") AND type = 'deleted'",
+  ).all(...allowedPlatforms);
+  for (const row of deletedRows) {
+    deletedRefs.push({ platformId: row.platform_id, cardId: row.card_id });
+  }
+  for (const row of rawRows) {
+    if (changes.length >= max) continue;
+    try {
+      const change = JSON.parse(row.change_json || "{}");
+      changes.push({ ...change, changedAt: change.changedAt || row.changed_at });
+    } catch {
+      changes.push({
+        type: row.type,
+        changedAt: row.changed_at,
+        card: {
+          platformId: row.platform_id,
+          cardId: row.card_id,
+        },
+      });
+    }
+  }
+  const payload = {
+    changes,
+    deletedRefs,
+    round,
+    totalChanges,
+    truncated: totalChanges > changes.length,
+  };
+  setRealtimeLiveChangesCache(cacheKey, payload);
+  return payload;
+}
+
+function pruneRealtimeData({ vacuum = false } = {}) {
+  const db = realtimeDb();
+  const deleted = { liveChanges: 0, cardVersions: 0, vacuumed: false };
+  const liveCutoff = new Date(Date.now() - liveChangesRetentionMs).toISOString();
+  deleted.liveChanges += Number(db.prepare("DELETE FROM live_changes WHERE changed_at < ?").run(liveCutoff).changes || 0);
+  const liveTotal = Number(db.prepare("SELECT COUNT(*) AS n FROM live_changes").get().n || 0);
+  const liveOverflow = Math.max(0, liveTotal - liveChangesRetentionMaxRows);
+  if (liveOverflow > 0) {
+    deleted.liveChanges += Number(db.prepare(
+      "DELETE FROM live_changes WHERE rowid IN (SELECT rowid FROM live_changes ORDER BY changed_at ASC LIMIT ?)",
+    ).run(liveOverflow).changes || 0);
+  }
+  const versionsCutoff = new Date(Date.now() - cardVersionsRetentionMs).toISOString();
+  deleted.cardVersions += Number(db.prepare("DELETE FROM card_versions WHERE created_at < ?").run(versionsCutoff).changes || 0);
+  const versionsTotal = Number(db.prepare("SELECT COUNT(*) AS n FROM card_versions").get().n || 0);
+  const versionsOverflow = Math.max(0, versionsTotal - cardVersionsRetentionMaxRows);
+  if (versionsOverflow > 0) {
+    deleted.cardVersions += Number(db.prepare(
+      "DELETE FROM card_versions WHERE id NOT IN (SELECT id FROM card_versions ORDER BY id DESC LIMIT ?)",
+    ).run(cardVersionsRetentionMaxRows).changes || 0);
+  }
+  realtimeLiveChangesCache.clear();
+  const totalDeleted = Number(deleted.liveChanges || 0) + Number(deleted.cardVersions || 0);
+  if (vacuum || (totalDeleted > 5000 && Date.now() - realtimeLastVacuumAt > realtimeVacuumIntervalMs)) {
+    realtimeLastVacuumAt = Date.now();
+    const t0 = Date.now();
+    db.exec("VACUUM");
+    deleted.vacuumed = true;
+    console.log("[realtime] SQLite VACUUM done in " + (Date.now() - t0) + "ms, total pruned rows: " + totalDeleted);
+  }
+  if (totalDeleted > 0) {
+    console.log("[realtime] pruned live_changes=" + deleted.liveChanges + ", card_versions=" + deleted.cardVersions + ", vacuumed=" + deleted.vacuumed);
+  }
+  return deleted;
+}
+
+async function armRealtimeCleanup() {
+  if (realtimeCleanupTimer) {
+    clearTimeout(realtimeCleanupTimer);
+    realtimeCleanupTimer = null;
+  }
+  realtimeCleanupTimer = setTimeout(() => {
+    if (realtimeCleanupRunning) return;
+    realtimeCleanupRunning = true;
+    try {
+      pruneRealtimeData();
+    } catch (error) {
+      console.warn("[realtime] prune failed:", safeErrorMessage(error));
+    } finally {
+      realtimeCleanupRunning = false;
+      armRealtimeCleanup();
+    }
+  }, realtimeCleanupIntervalMs);
+}

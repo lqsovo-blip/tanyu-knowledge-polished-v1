@@ -1,4 +1,4 @@
-var ALL_PLATFORMS = [
+﻿var ALL_PLATFORMS = [
   { groupId: "2605315603630915736", label: "天猫1" },
   { groupId: "2605315603630915743", label: "天猫2" },
   { groupId: "2605315603630915722", label: "抖音" },
@@ -9,10 +9,14 @@ var ALL_PLATFORMS = [
 var statusDiv = document.getElementById("status");
 var syncBtn = document.getElementById("syncBtn");
 var verifyBtn = document.getElementById("verifyBtn");
+var forceSyncBtn = document.getElementById("forceSyncBtn");
 var platformsDiv = document.getElementById("platforms");
 var summaryDiv = document.getElementById("summary");
 var verifyInfoDiv = document.getElementById("verifyInfo");
 var skipHintDiv = document.getElementById("skipHint");
+var eventInfoDiv = document.getElementById("eventInfo");
+var serverBaseInput = document.getElementById("serverBaseInput");
+var saveServerBaseBtn = document.getElementById("saveServerBaseBtn");
 
 function formatTime(ts) {
   if (!ts) return "";
@@ -24,9 +28,10 @@ function formatTime(ts) {
 }
 
 // 从本地服务拉取 Cookie 状态
-async function fetchCookieStatus() {
+async function fetchCookieStatus(serverBase) {
   try {
-    var r = await fetch("http://127.0.0.1:8787/api/cookie/status");
+    var base = (serverBase || "http://127.0.0.1:8787").replace(/\/+$/, "");
+    var r = await fetch(base + "/api/cookie/status");
     var data = await r.json();
     if (data.ok && data.platforms) {
       return data.platforms;
@@ -57,7 +62,7 @@ function renderPlatforms(serverPlatforms, extPlatforms, verifyData) {
       } else if (verified === false) {
         html += '<span class="platform-status expired">已同步 · 过期</span>';
       } else {
-        html += '<span class="platform-status synced">已同步 ' + formatTime(ep.updatedAt) + '</span>';
+        html += '<span class="platform-status synced">已同步 · 未验证 ' + formatTime(ep.updatedAt) + '</span>';
       }
     } else if (sp && sp.hasExtensionCookie) {
       html += '<span class="platform-info">' + (sp.extensionCookiePreview ? sp.extensionCookiePreview.substring(40, 60) : "") + '</span>';
@@ -74,14 +79,36 @@ function renderPlatforms(serverPlatforms, extPlatforms, verifyData) {
   platformsDiv.innerHTML = html;
 }
 
+function renderEventInfo(extData) {
+  if (!eventInfoDiv) return;
+  var eventCount = extData.eventCount || 0;
+  var lastEvent = extData.lastEvent || null;
+  if (!lastEvent) {
+    eventInfoDiv.innerHTML = '<strong>接口事件</strong>：等待探域后台新增/修改/删除';
+    return;
+  }
+  var statusText = {
+    ok: "已写入 MySQL",
+    ignored: "已忽略",
+    error: "推送失败",
+    no_cookie: "缺少 Cookie"
+  }[lastEvent.status] || lastEvent.status || "-";
+  eventInfoDiv.innerHTML = '<strong>接口事件</strong>：' + statusText +
+    '<br>平台：' + (lastEvent.platformLabel || "-") +
+    '；动作：' + (lastEvent.changeType || lastEvent.action || "-") +
+    '<br>累计写入：' + eventCount + ' 次；最近：' + formatTime(lastEvent.at) +
+    (lastEvent.message ? '<br>' + lastEvent.message : "");
+}
+
 function updateUI() {
-  // 同时从本地服务和扩展缓存加载
-  Promise.all([
-    fetchCookieStatus(),
-    new Promise(function(resolve) {
-      chrome.runtime.sendMessage({ type: "get_status" }, function(data) { resolve(data || {}); });
-    })
-  ]).then(function(results) {
+  new Promise(function(resolve) {
+    chrome.runtime.sendMessage({ type: "get_status" }, function(data) { resolve(data || {}); });
+  }).then(function(extData) {
+    if (serverBaseInput && extData.serverBase && serverBaseInput.value !== extData.serverBase) {
+      serverBaseInput.value = extData.serverBase;
+    }
+    return Promise.all([fetchCookieStatus(extData.serverBase), Promise.resolve(extData)]);
+  }).then(function(results) {
     var serverPlatforms = results[0];
     var extData = results[1];
     var extPlatforms = extData.platforms || {};
@@ -97,15 +124,21 @@ function updateUI() {
       if (totalSynced >= totalPlatforms) {
         statusDiv.className = "status ok";
         statusDiv.textContent = "全部 " + totalPlatforms + " 个平台已同步";
+      syncBtn.disabled = false;
       syncBtn.textContent = "同步";
+      syncBtn.style.opacity = "1";
       forceNextSync = false;
       if (skipHintDiv) skipHintDiv.style.display = "none";
+      if (forceSyncBtn) { forceSyncBtn.style.display = "none"; }
       } else {
         statusDiv.className = "status ok";
         statusDiv.textContent = (lastResult.currentPlatform || "") + " 已同步（" + totalSynced + "/" + totalPlatforms + "）";
+      syncBtn.disabled = false;
       syncBtn.textContent = "同步";
+      syncBtn.style.opacity = "1";
       forceNextSync = false;
       if (skipHintDiv) skipHintDiv.style.display = "none";
+      if (forceSyncBtn) { forceSyncBtn.style.display = "none"; }
       }
     } else if (lastResult.status === "no_cookie") {
       statusDiv.className = "status off";
@@ -115,13 +148,17 @@ function updateUI() {
       statusDiv.textContent = lastResult.currentPlatform ? (lastResult.currentPlatform + " Cookie仍有效，跳过同步") : "Cookie仍有效，跳过同步";
       if (skipHintDiv) skipHintDiv.style.display = "block";
       forceNextSync = true;
-      syncBtn.textContent = "强制同步";
+      syncBtn.disabled = true;
+      syncBtn.textContent = "Cookie未过期";
+      syncBtn.style.opacity = "0.5";
+      if (forceSyncBtn) { forceSyncBtn.style.display = "inline-block"; }
     } else if (lastResult.status === "error") {
       statusDiv.className = "status error";
       statusDiv.textContent = lastResult.message || "同步失败";
     }
 
     renderPlatforms(serverPlatforms, extPlatforms, extData.lastVerify);
+    renderEventInfo(extData);
 
     if (totalSynced >= totalPlatforms) {
       summaryDiv.innerHTML = '<span>✓</span> ' + totalPlatforms + '/' + totalPlatforms + ' 平台已同步';
@@ -173,3 +210,36 @@ verifyBtn.addEventListener("click", function() {
     updateUI();
   });
 });
+
+// 强制同步
+if (forceSyncBtn) {
+  forceSyncBtn.addEventListener("click", function() {
+    forceSyncBtn.disabled = true;
+    forceSyncBtn.textContent = "强制同步中...";
+    syncBtn.disabled = true;
+    chrome.runtime.sendMessage({ type: "force_sync" }, function() {
+      forceSyncBtn.disabled = false;
+      forceSyncBtn.textContent = "强制同步";
+      syncBtn.disabled = false;
+      syncBtn.textContent = "同步";
+      syncBtn.style.opacity = "1";
+      forceNextSync = false;
+      if (skipHintDiv) skipHintDiv.style.display = "none";
+      if (forceSyncBtn) { forceSyncBtn.style.display = "none"; }
+      updateUI();
+    });
+  });
+}
+
+if (saveServerBaseBtn && serverBaseInput) {
+  saveServerBaseBtn.addEventListener("click", function() {
+    saveServerBaseBtn.disabled = true;
+    saveServerBaseBtn.textContent = "保存中";
+    chrome.runtime.sendMessage({ type: "set_server_base", serverBase: serverBaseInput.value }, function(result) {
+      saveServerBaseBtn.disabled = false;
+      saveServerBaseBtn.textContent = "保存";
+      if (result && result.serverBase) serverBaseInput.value = result.serverBase;
+      updateUI();
+    });
+  });
+}

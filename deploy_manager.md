@@ -374,8 +374,16 @@ def ssh_capture(server: dict, remote_command: str) -> subprocess.CompletedProces
 
 def project_files(lightweight: bool) -> list[Path]:
     files: list[Path] = [
+        ROOT / "package.json",
+        ROOT / "package-lock.json",
+        ROOT / "deploy_config.json",
+        ROOT / "tanyu_public_deploy.py",
         SERVER_SCRIPT,
         BUILD_SCRIPT,
+        WORK_DIR / "mysql_db.mjs",
+        WORK_DIR / "mysql_init.mjs",
+        WORK_DIR / "mysql_migrate_existing_data.mjs",
+        WORK_DIR / "mysql_rebuild_chunks_from_raw.mjs",
         WORK_DIR / "scrape_tanyu_kb.mjs",
         WORK_DIR / "tanyu_cookie_presets.local.json",
         WORK_DIR / "tanyu_scrape_schedule.local.json",
@@ -383,6 +391,7 @@ def project_files(lightweight: bool) -> list[Path]:
         WORK_DIR / "tanyu_realtime_sync.local.json",
         WORK_DIR / "tanyu_users.local.json",
         WORK_DIR / "tanyu_model_config.local.json",
+        WORK_DIR / ".model_secret.key",
         WORK_DIR / "tanyu_operation_logs.local.json",
         ROOT / "deploy_manager.py",
         ROOT / "DEPLOY_MANAGER_README.md",
@@ -525,6 +534,7 @@ def nginx_proxy_config(domain: str, app_port: int) -> str:
     client_max_body_size 50m;
 
     location / {{
+        error_page 502 503 504 = @api_error;
         proxy_pass http://127.0.0.1:{app_port};
         proxy_http_version 1.1;
         proxy_set_header Host $host;
@@ -534,6 +544,11 @@ def nginx_proxy_config(domain: str, app_port: int) -> str:
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
         proxy_read_timeout 3600;
+    }}
+
+    location @api_error {{
+        default_type application/json;
+        return 502 '{{"ok":false,"error":"服务暂时不可用，请稍后重试"}}';
     }}
 }}
 """

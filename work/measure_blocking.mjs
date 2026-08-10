@@ -1,0 +1,13 @@
+﻿const BASE = "http://127.0.0.1:8787";
+const r = await fetch(BASE + "/api/auth/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: "吕青山", password: "lqs1230." }) });
+const cookie = r.headers.get("set-cookie").split(";")[0];
+const H = { cookie };
+const t0 = Date.now();
+const p1 = fetch(BASE + "/api/realtime-sync/live-changes?limit=20000", { headers: H }).then(async resp => { await resp.text(); return "live-changes done " + (Date.now() - t0) + "ms"; });
+await new Promise(res => setTimeout(res, 500));
+const t1 = Date.now();
+const p2 = fetch(BASE + "/api/health", { headers: H }).then(async resp => { await resp.text(); return "health done " + (Date.now() - t0) + "ms (started at " + (t1 - t0) + "ms)"; });
+const p3 = fetch(BASE + "/api/tanyu-config/status?platformId=2605315603630915736", { headers: H }).then(async resp => { await resp.text(); return "config-status done " + (Date.now() - t0) + "ms (started at " + (t1 - t0) + "ms)"; });
+console.log(await p2);
+console.log(await p3);
+console.log(await p1);

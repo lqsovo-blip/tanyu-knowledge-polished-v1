@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
@@ -16,6 +16,9 @@ h1 { font-size: 14px; margin-bottom: 8px; color: #17202a; }
 .actions button { flex: 1; padding: 8px 4px; border: 1px solid #2563eb; border-radius: 6px; background: #2563eb; color: #fff; font-size: 12px; font-weight: 700; cursor: pointer; }
 .actions button.secondary { background: #fff; color: #2563eb; border-color: #d1d5db; }
 .actions button:disabled { opacity: 0.5; cursor: wait; }
+.server-row { display: flex; gap: 6px; margin-bottom: 10px; }
+.server-row input { flex: 1; min-width: 0; border: 1px solid #d1d5db; border-radius: 6px; padding: 7px 8px; font-size: 11px; }
+.server-row button { width: 48px; border: 1px solid #d1d5db; border-radius: 6px; background: #fff; color: #2563eb; font-size: 12px; font-weight: 700; cursor: pointer; }
 .platforms { margin-top: 6px; }
 .platform-item { display: flex; align-items: center; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid #f0f0f0; font-size: 12px; }
 .platform-item:last-child { border-bottom: none; }
@@ -29,19 +32,27 @@ h1 { font-size: 14px; margin-bottom: 8px; color: #17202a; }
 .summary { font-size: 11px; color: #6b7280; margin-top: 8px; text-align: center; }
 .summary span { color: #2563eb; font-weight: 700; }
 .verify-info { font-size: 10px; color: #9ca3af; margin-top: 4px; text-align: center; }
+.event-info { margin-top: 8px; padding: 6px 8px; border: 1px solid #e5e7eb; border-radius: 6px; background: #fafafa; font-size: 11px; line-height: 1.45; color: #4b5563; }
+.event-info strong { color: #17202a; }
 </style>
 </head>
 <body>
 <h1>探域 Cookie 同步</h1>
 <div id="status" class="status off">检查中...</div>
+<div class="server-row">
+  <input id="serverBaseInput" placeholder="服务地址，如 http://127.0.0.1:8787">
+  <button id="saveServerBaseBtn">保存</button>
+</div>
 <div id="skipHint" style="display:none; font-size:11px; color:#92400e; margin-bottom:6px; text-align:center;">Cookie 有效，已跳过同步。点击「强制同步」可覆盖。</div>
 <div class="actions">
   <button id="syncBtn">同步</button>
+  <button id="forceSyncBtn" class="secondary" style="display:none" title="Cookie已验证有效，仅在需要覆盖时使用">强制同步</button>
   <button id="verifyBtn" class="secondary">验证</button>
 </div>
 <div class="platforms" id="platforms"></div>
 <div class="summary" id="summary"></div>
 <div class="verify-info" id="verifyInfo"></div>
+<div class="event-info" id="eventInfo">接口事件：等待探域后台新增/修改/删除</div>
 <script src="popup.js"></script>
 </body>
 </html>

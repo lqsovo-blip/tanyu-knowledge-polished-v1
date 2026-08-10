@@ -8,6 +8,19 @@
   "background": {
     "service_worker": "background.js"
   },
+  "content_scripts": [
+    {
+      "matches": ["https://agent.tanyuai.com/*"],
+      "js": ["content_script.js"],
+      "run_at": "document_start"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": ["page_hook.js"],
+      "matches": ["https://agent.tanyuai.com/*"]
+    }
+  ],
   "action": {
     "default_title": "\u63a2\u57df Cookie \u540c\u6b65",
     "default_popup": "popup.html"

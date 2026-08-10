@@ -1,4 +1,4 @@
-# === 敏感凭据文件（含Cookie/Token/API Key/明文密码） ===
+﻿# === 敏感凭据文件（含Cookie/Token/API Key/明文密码） ===
 *.local.json
 
 # === Python 编译缓存 ===
@@ -13,6 +13,7 @@ outputs/*.html
 
 # === 运行时数据 ===
 work/*.sqlite
+work/*.sqlite-*
 work/*.err.log
 work/*.out.log
 
@@ -22,3 +23,50 @@ work/_debug_*.js
 # === 系统文件 ===
 .DS_Store
 Thumbs.db
+
+# === Node.js dependencies ===
+node_modules/
+
+# === 日志文件 ===
+work/*.log
+
+# === 空文件/遗留文件 ===
+/None
+/bool
+/dict\[str
+
+# === Model secret key (API key encryption) ===
+work/.model_secret.key
+
+# === Runtime DB / big data (do NOT upload) ===
+work/mysql_data/
+work/chrome-smoke-profile2/
+work/logs/
+work/shots/
+work/ocr_data/
+work/ocr_cache/
+
+# === Backups & temp files ===
+*.bak*
+*.tmp*
+
+# === Scratch/debug scripts & data (may contain credentials) ===
+work/_*
+/_*.py
+
+# === Build artifacts ===
+dist/
+server-console/*.log
+server-console/*.pyc
+server-console/*.toc
+server-console/*.pyz
+server-console/*.pkg
+server-console/*.exe
+server-console/xref-*.html
+
+# === Output backups ===
+outputs/*.bak_*
+
+# === Internal tooling ===
+.workbuddy/
+server-console/build/

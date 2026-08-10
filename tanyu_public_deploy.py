@@ -363,8 +363,14 @@ def check_or_start_local() -> None:
 
 def package_files() -> list[Path]:
     files: list[Path] = [
+        ROOT / "package.json",
+        ROOT / "package-lock.json",
         SERVER_SCRIPT,
         BUILD_SCRIPT,
+        WORK_DIR / "mysql_db.mjs",
+        WORK_DIR / "mysql_init.mjs",
+        WORK_DIR / "mysql_migrate_existing_data.mjs",
+        WORK_DIR / "mysql_rebuild_chunks_from_raw.mjs",
         WORK_DIR / "scrape_tanyu_kb.mjs",
         WORK_DIR / "tanyu_cookie_presets.local.json",
         WORK_DIR / "tanyu_scrape_schedule.local.json",

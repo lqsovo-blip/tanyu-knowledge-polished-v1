@@ -11,7 +11,7 @@ if (!cookie && !rawCardsFile) {
 }
 
 const pageSize = Number(process.env.PAGE_SIZE || 100);
-const maxPages = Number(process.env.MAX_PAGES || 1200);
+const maxPages = Number(process.env.MAX_PAGES || 5000);
 const skipNonQaMarkdown = process.env.SKIP_NON_QA_MARKDOWN === "1";
 const outDir = path.resolve("outputs");
 const outputPrefix = process.env.OUTPUT_PREFIX || "tanyu_knowledge";
@@ -93,8 +93,12 @@ function csvEscape(value) {
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
+const apiBase = process.env.TANYU_BASE_URL || "https://agent.tanyuai.com";
+const apiTimeoutMs = Number(process.env.API_TIMEOUT_MS || 15000);
+const apiRetries = Number(process.env.API_RETRIES || 2);
+
 async function api(pathname, { method = "GET", data, params } = {}) {
-  const url = new URL(pathname, "https://agent.tanyuai.com");
+  const url = new URL(pathname, apiBase);
   if (params) {
     for (const [key, value] of Object.entries(params)) {
       if (value !== undefined && value !== null) url.searchParams.set(key, String(value));
@@ -111,22 +115,49 @@ async function api(pathname, { method = "GET", data, params } = {}) {
   };
   if (data !== undefined) headers["content-type"] = "application/json";
 
-  const resp = await fetch(url, {
-    method,
-    headers,
-    body: data !== undefined ? JSON.stringify(data) : undefined,
-  });
-  const text = await resp.text();
-  let json;
-  try {
-    json = JSON.parse(text);
-  } catch {
-    throw new Error(`Non-JSON response ${resp.status}: ${text.slice(0, 500)}`);
+  let lastError = null;
+  for (let attempt = 0; attempt <= apiRetries; attempt++) {
+    if (attempt > 0) {
+      const delay = 800 * attempt;
+      console.log(`  [api] retry ${attempt}/${apiRetries} after ${delay}ms: ${pathname}`);
+      await new Promise((resolve) => setTimeout(resolve, delay));
+    }
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), apiTimeoutMs);
+    let resp;
+    try {
+      resp = await fetch(url, {
+        method,
+        headers,
+        body: data !== undefined ? JSON.stringify(data) : undefined,
+        signal: ctrl.signal,
+      });
+    } catch (error) {
+      clearTimeout(timer);
+      lastError =
+        error.name === "AbortError"
+          ? new Error(`Request timeout after ${apiTimeoutMs}ms: ${pathname}`)
+          : error;
+      continue;
+    }
+    clearTimeout(timer);
+    const text = await resp.text();
+    let json;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      lastError = new Error(`Non-JSON response ${resp.status}: ${text.slice(0, 500)}`);
+      if (resp.ok) throw lastError;
+      continue;
+    }
+    if (!resp.ok || !json?.success) {
+      lastError = new Error(`API failed ${resp.status}: ${JSON.stringify(json).slice(0, 800)}`);
+      if (resp.status >= 500 && attempt < apiRetries) continue;
+      throw lastError;
+    }
+    return json.data;
   }
-  if (!resp.ok || !json?.success) {
-    throw new Error(`API failed ${resp.status}: ${JSON.stringify(json).slice(0, 800)}`);
-  }
-  return json.data;
+  throw lastError || new Error(`Request failed after ${apiRetries} retries: ${pathname}`);
 }
 
 async function fetchKnowledgePage(cursor) {
@@ -260,6 +291,12 @@ if (rawCardsFile) {
     );
   }
 
+  // 与前端无限滚动一致：只有返回空 results 才算真正抓完。
+  // 一整页都是已见过的卡片（抓取期间卡片被更新导致重复出现）时，
+  // 只要游标仍在前进就继续，避免漏掉游标之后的卡片。
+  const maxZeroAddedPages = Number(process.env.MAX_ZERO_ADDED_PAGES || 100);
+  let zeroAddedStreak = 0;
+
   for (; pageNo < maxPages; pageNo += 1) {
     const page = await fetchKnowledgePage(cursor);
     fetchedPages += 1;
@@ -293,14 +330,20 @@ if (rawCardsFile) {
       `page=${pageNo + 1} returned=${results.length} added=${added} cards=${allCards.length} cursor=${cursor.lastUpdatedAt}/${cursor.lastId}`,
     );
 
-    if (results.length < pageSize) {
-      stopReason = "last partial page";
+    if (sameCursor) {
+      // 游标完全没动：接口没有按 lastId/lastUpdatedAt 推进，继续请求只会无限重复
+      stopReason = "same cursor";
       break;
     }
-    if (added === 0 || sameCursor) {
-      stopReason = "no new cards or same cursor";
-      break;
+    if (added === 0) {
+      zeroAddedStreak += 1;
+      if (zeroAddedStreak >= maxZeroAddedPages) {
+        stopReason = "too many duplicate pages";
+        break;
+      }
+      continue;
     }
+    zeroAddedStreak = 0;
   }
 
   if (!stopReason && pageNo >= maxPages) stopReason = "max pages reached";
