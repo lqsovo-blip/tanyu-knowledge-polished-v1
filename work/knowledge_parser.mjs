@@ -108,136 +108,83 @@ function pendingLooksLikeQ(text, aRest) {
   return false;
 }
 
+const strictQLabelRe = /^\s*[QqＱｑ]\s*[:：;；、.．]\s*/;
+const strictALabelRe = /^\s*[AaＡａ]\s*[:：;；、.．]\s*/;
+const strictInlineALabelRe = /(?:^|\s)[AaＡａ]\s*[:：;；]\s*\S/;
+
+function splitStrictInlineA(line) {
+  const m = line.match(strictInlineALabelRe);
+  if (!m) return null;
+  const idx = line.search(strictInlineALabelRe);
+  const before = line.slice(0, idx).trim();
+  const rest = line.slice(idx).trim();
+  const rm = rest.match(/^[AaＡａ]\s*[:：;；]\s*([\s\S]*)$/);
+  if (!rm) return null;
+  const after = rm[1].trim();
+  if (!before || !after) return null;
+  return { before, after };
+}
+
 export function parseKnowledgeQA(raw) {
   const text = normalizeKnowledgeTextForParse(raw).replace(/\n{3,}/g, "\n\n");
   const lines = text.split("\n");
   const pairs = [];
-  let curQ = null;
-  let curA = null;
-  let pending = [];
+  let curQ = null; // 当前 Q 行（数组）
+  let curA = null; // 当前 A 行（数组）
 
   function flush() {
-    if (curQ && curA && curA.join("\n").trim()) {
-      pairs.push({ q: curQ, a: curA.join("\n").trim() });
+    if (curQ !== null && curA !== null && curA.join("\n").trim()) {
+      const qLines = curQ.map((line) => cleanQuestionLine(line)).filter(Boolean);
+      if (qLines.length) {
+        pairs.push({ q: qLines.join("\n"), a: curA.join("\n").trim() });
+      }
     }
     curQ = null;
     curA = null;
   }
 
-  for (let li = 0; li < lines.length; li++) {
-    const line = lines[li].trim();
-    if (!line) { if (curA) curA.push(""); continue; }
-
-    if (aLabelRe.test(line)) {
-      const rest = line.replace(aLabelRe, "").trim();
-      if (curQ === null) {
-        const qText = pending.join("\n").trim();
-        let aCheck = rest;
-        if (!aCheck) {
-          // peek next non-empty lines for answer tone (e.g. "回复：" followed by "1. 亲亲...")
-          const peek = [];
-          for (let j = li + 1; j < lines.length && peek.length < 2; j++) {
-            const t = lines[j].trim();
-            if (!t) continue;
-            if (aLabelRe.test(t)) break;
-            peek.push(t);
-          }
-          aCheck = peek.join("\n");
-        }
-        if (!qText || !pendingLooksLikeQ(qText, aCheck)) { pending.push(line); continue; }
-        curQ = qText.split("\n").map(cleanQuestionLine).filter(Boolean).join("\n") || qText;
-        curA = [];
-        pending = [];
-      } else if (curA === null) {
-        curA = [];
-      }
+  for (const line of lines) {
+    const t = line.trim();
+    if (!t) {
+      if (curA !== null) curA.push("");
+      continue;
+    }
+    if (strictALabelRe.test(t)) {
+      // 严格 A 标签；前面没有严格 Q 时忽略（不算 QA）
+      if (curQ === null) continue;
+      if (curA === null) curA = [];
+      const rest = t.replace(strictALabelRe, "").trim();
       if (rest) curA.push(rest);
       continue;
     }
-
-    if (qLabelRe.test(line)) {
-      const qText = line.replace(qLabelRe, "").trim();
-      const inline = splitInlineA(qText);
+    if (strictQLabelRe.test(t)) {
+      const qText = t.replace(strictQLabelRe, "").trim();
+      if (curQ !== null && curA === null) {
+        // 仍在收集 Q 行（尚未出现 A 标签）：多个 Q 合并
+        if (qText) curQ.push(qText);
+        continue;
+      }
+      flush();
+      const inline = splitStrictInlineA(qText);
       if (inline) {
-        flush();
-        curQ = cleanQuestionLine(inline.before);
+        curQ = [inline.before];
         curA = [inline.after];
-        pending = [];
-        continue;
+      } else {
+        curQ = qText ? [qText] : [];
+        curA = null;
       }
-      if (curQ !== null && curA === null) {
-        if (qText) curQ += "\n" + cleanQuestionLine(qText);
-        pending = [];
-        continue;
-      }
-      flush();
-      curQ = qText ? cleanQuestionLine(qText) : null;
-      curA = null;
-      pending = [];
       continue;
     }
-
-    const rm = line.match(replyPhraseRe);
-    if (rm) {
-      flush();
-      curQ = ("买家咨询" + rm[1].trim()).replace(/[，,、;；:：\s]+$/, "").replace(/时$/, "");
-      curA = [rm[2].trim()];
-      pending = [];
+    if (curQ !== null && curA === null) {
+      // 等待 A 标签期间的未标记行：并入 Q 块
+      if (t) curQ.push(t);
       continue;
     }
-
-    if (buyerPrefixRe.test(line)) {
-      const m = line.match(buyerPrefixRe);
-      const prefix = m[0].trim();
-      const rest = line.slice(m[0].length);
-      const ci = rest.search(/[:：]/);
-      const isFeedback = qPrefixFeedbackRe.test(line);
-      let qPart = line.trim(), inlineA = "";
-      if (ci >= 0) {
-        qPart = (prefix + rest.slice(0, ci)).trim();
-        inlineA = rest.slice(ci + 1).trim();
-      }
-      if (isFeedback && ci < 0) {
-        // 买家反馈/买家说/客户说 without colon -> statement/heading, not Q
-        pending.push(line);
-        continue;
-      }
-      if (inlineA) {
-        const inline = splitInlineA(inlineA);
-        const hasInlineAnswer = inline || ((isFeedback ? strongAnswerTone(inlineA) : hasAnswerTone(inlineA)) && !looksLikeQuestion(inlineA));
-        if (hasInlineAnswer) {
-          flush();
-          curQ = cleanQuestionLine(qPart);
-          curA = [inline ? inline.after : inlineA];
-          pending = [];
-          continue;
-        }
-        if (isFeedback && !looksLikeQuestion(inlineA)) {
-          // e.g. "买家反馈：买家真实晒图..." -> heading of product description, not Q/A
-          pending.push(line);
-          continue;
-        }
-      }
-      // pure Q line: keep whole line (subject after colon stays part of Q)
-      const cq = cleanQuestionLine(line.trim());
-      if (curQ !== null && curA === null) {
-        if (cq) curQ += "\n" + cq;
-        pending = [];
-        continue;
-      }
-      flush();
-      curQ = cq || null;
-      curA = null;
-      pending = [];
+    if (curQ !== null && curA !== null) {
+      curA.push(t);
       continue;
     }
-
-    if (curQ !== null) {
-      if (curA === null) curA = [];
-      curA.push(line);
-    } else {
-      pending.push(line);
-    }
+    // Q 标签之前的内容：普通文本，不算 QA
   }
   flush();
 
@@ -248,3 +195,4 @@ export function parseKnowledgeQA(raw) {
   if (!q || !a.trim()) return null;
   return { q, a, text };
 }
+

@@ -3564,10 +3564,17 @@ async function readCachedHtml(filePath) {
 }
 
 async function readJsonBody(req) {
-  let body = "";
+  const chunks = [];
+  let size = 0;
   for await (const chunk of req) {
-    body += chunk;
-    if (body.length > 1024 * 1024) throw new Error("请求内容过大");
+    chunks.push(chunk);
+    size += chunk.length;
+    if (size > 1024 * 1024) throw new Error("请求内容过大");
+  }
+  if (!chunks.length) return {};
+  const body = Buffer.concat(chunks).toString("utf8");
+  if (body.includes("\uFFFD")) {
+    console.warn("[api] 请求体检测到 U+FFFD 乱码字符（UTF-8 边界异常），请留意后续结果。");
   }
   return body ? JSON.parse(body) : {};
 }
@@ -3849,7 +3856,7 @@ function modeFromPayload(payload) {
 function looksLikeValidPolish(text, mode) {
   const s = String(text || "");
   if (isTemplateEchoText(s)) return false;
-  const hasBuyer = /^\s*买家咨询(?:\s*[:：])?/m.test(s);
+  const hasBuyer = new RegExp(BUYER_LINE_RE.source, "m").test(s);
   if (mode === "direct") return hasBuyer && /^\s*回复\s*[:：]/m.test(s);
   if (mode === "logic" || mode === "logic_refine") {
     return hasBuyer && (/^\s*判断逻辑/m.test(s) || /^\s*话术内容/m.test(s) || /^\s*•话术[ABC]\s*[:：]/m.test(s));
@@ -3868,7 +3875,7 @@ function stripPolishMeta(text, mode) {
     const lines = out.split(/\r?\n/);
     let start = -1;
     for (let i = lines.length - 1; i >= 0; i--) {
-      if (/^\s*买家咨询(?:\s*[:：])?/.test(lines[i])) {
+      if (BUYER_LINE_RE.test(lines[i])) {
         start = i;
         break;
       }
@@ -4736,6 +4743,10 @@ async function applyTanyuConfig(payload) {
   if (!cardId) throw new Error("缺少知识卡片 ID。");
   if (!result) throw new Error("请先生成或填写要写回的话术内容。");
   if (mode === "qa" && !q) throw new Error("缺少 Q 买家咨询意图。");
+  const hasReplacementChar = /[\uFFFD]/.test(result) || /[\uFFFD]/.test(q);
+  if (hasReplacementChar) {
+    throw new Error("待写回内容包含乱码字符（乱码），已阻止配置到探域后台，请重新生成后再配置。");
+  }
 
   const preset = await findConfigPresetByPlatformId(platformId);
   if (!preset) throw new Error("没有找到这个平台的 Cookie 预设。");
@@ -4794,7 +4805,7 @@ async function applyTanyuConfig(payload) {
   }
 
   const previousContent = content[targetIndex].content;
-  const baseContent = mode === "qa" ? qaContentFromPolish(q, result) : `${result}\n`;
+  const baseContent = mode === "qa" ? qaContentFromPolish(q, result) : `${normalizePolishLayout(result)}\n`;
   // 原片段含图片/视频时自动兜底保留媒体（模型可能只输出文字）
   const nextContent = (mode === "logic" || mode === "logic_refine")
     ? preserveMediaPerLogicScript(baseContent, previousContent)
@@ -5307,13 +5318,13 @@ function cleanPolishOutput(text, mode, payload) {
     if (obj) {
       const fallbackBuyer = payload?.buyerConsult || payload?.item?.q || "";
       const assembled = assemblePolishFromJson(obj, mode, fallbackBuyer);
-      if (assembled) return assembled;
+      if (assembled) return normalizePolishLayout(assembled);
     }
     const cleaned = stripPolishMeta(text, mode);
     if (looksLikeValidPolish(cleaned, mode)) {
       const restored = restoreBuyerLine(cleaned, payload?.buyerConsult || payload?.item?.q || "", mode);
-      if (mode === "direct") return formatDirectPolish(restored);
-      if (mode === "logic" || mode === "logic_refine") return formatLogicPolish(restored);
+      if (mode === "direct") return normalizePolishLayout(formatDirectPolish(restored));
+      if (mode === "logic" || mode === "logic_refine") return normalizePolishLayout(formatLogicPolish(restored));
       return restored;
     }
     return null;
@@ -5322,13 +5333,42 @@ function cleanPolishOutput(text, mode, payload) {
   return looksLikeValidPolish(cleaned, mode) ? cleaned : null;
 }
 
+const BUYER_LINE_RE = /^\s*(?:当\s*)?(?:买家咨询|买家反馈|买家询问|买家问|客户咨询|顾客咨询|用户咨询|消费者咨询)\s*[:：]?\s*/;
+
+// 强制规范化话术三段式排版：买家行 / 空行 / 回复： / 空行 / 内容
+function normalizePolishLayout(text) {
+  const out = String(text || "").trim();
+  if (!out) return out;
+  const lines = out.split(/\r?\n/).map((l) => l.replace(/[ \t]+$/g, ""));
+  const buyerIdx = lines.findIndex((l) => BUYER_LINE_RE.test(l));
+  if (buyerIdx < 0) return out;
+  const replyIdx = lines.findIndex((l, i) => i > buyerIdx && /^\s*回复\s*[:：]/.test(l));
+  if (replyIdx < 0) {
+    // 兼容“买家行…回复：xxx”粘连写法
+    const glued = lines[buyerIdx].match(/^(.*?)\s*回复\s*[:：]\s*(.*)$/);
+    if (glued) {
+      const tail = lines.slice(buyerIdx + 1);
+      return [glued[1].trim(), "", "回复：", "", ...(glued[2] ? [glued[2]] : []), ...tail].join("\n");
+    }
+    return out;
+  }
+  let head = lines.slice(0, replyIdx).map((l) => l.trimEnd());
+  while (head.length && head[head.length - 1] === "") head.pop();
+  let content = lines.slice(replyIdx);
+  const first = content[0] || "";
+  const inlineMatch = first.match(/^\s*回复\s*[:：]\s*(.*)$/);
+  content = inlineMatch ? [inlineMatch[1], ...content.slice(1)] : content.slice(1);
+  while (content.length && content[0] === "") content.shift();
+  return [...head, "", "回复：", "", ...content].join("\n");
+}
+
 function formatDirectPolish(text) {
   const out = String(text || "").trim();
   if (!out) return out;
   const rawLines = out.split(/\r?\n/).map((l) => l.trimEnd());
   const lines = [];
   for (const l of rawLines) if (l.trim() !== "") lines.push(l.trim());
-  const buyerIdx = lines.findIndex((l) => /^\s*买家咨询(?:\s*[:：])?/.test(l));
+  const buyerIdx = lines.findIndex((l) => BUYER_LINE_RE.test(l));
   if (buyerIdx < 0) return out;
   const replyIdx = lines.findIndex((l, i) => i > buyerIdx && /^\s*回复\s*[:：]/.test(l));
   let head;
@@ -5350,7 +5390,7 @@ function formatLogicPolish(text) {
   const rawLines = out.split(/\r?\n/).map((l) => l.trimEnd());
   const lines = [];
   for (const l of rawLines) if (l.trim() !== "") lines.push(l.trim());
-  const buyerIdx = lines.findIndex((l) => /^\s*买家咨询(?:\s*[:：])?/.test(l));
+  const buyerIdx = lines.findIndex((l) => BUYER_LINE_RE.test(l));
   if (buyerIdx < 0) return out;
   const condIdx = lines.findIndex((l, i) => i > buyerIdx && /^根据【/.test(l));
   const logicIdx = lines.findIndex((l, i) => i > buyerIdx && /^判断逻辑\s*[:：]?$/.test(l));
@@ -5433,7 +5473,7 @@ function restoreBuyerLine(text, fallbackBuyer, mode) {
   if (!fb || (mode !== "direct" && mode !== "logic" && mode !== "logic_refine")) return out;
   const lines = out.split(/\r?\n/);
   for (let i = 0; i < lines.length; i++) {
-    if (/^\s*买家咨询(?:\s*[:：])?/.test(lines[i])) {
+    if (BUYER_LINE_RE.test(lines[i])) {
       const nb = normalizeBuyerConsult(fb);
       lines[i] = nb ? (/^(?:当\s*)?(?:买家|客户|顾客|用户|消费者|卖家)/.test(nb) ? nb : "买家咨询" + nb) : "买家咨询";
       break;
@@ -6547,7 +6587,9 @@ async function handle(req, res) {
         res.write("data: " + JSON.stringify({ ok: false, error: streamed.error }) + "\n\n");
       } else {
         const cleaned = withPreservedImages(cleanPolishOutput(fullText, mode, payload), payload);
-        if (cleaned) {
+        if (cleaned && /[\uFFFD]/.test(cleaned)) {
+          res.write("data: " + JSON.stringify({ ok: false, error: "模型返回内容包含乱码字符（乱码），已拦截，请点击重试。" }) + "\n\n");
+        } else if (cleaned) {
           res.write("data: " + JSON.stringify({ ok: true, result: cleaned, model }) + "\n\n");
         } else {
           res.write("data: " + JSON.stringify({ ok: false, error: "模型返回内容不含完整话术结构（可能只输出了思考过程），已跳过，请点击重试。" }) + "\n\n");

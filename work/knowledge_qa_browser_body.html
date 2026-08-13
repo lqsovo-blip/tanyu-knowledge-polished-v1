@@ -1,4 +1,4 @@
-﻿﻿<!doctype html>
+﻿<!doctype html>
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
@@ -948,6 +948,7 @@
       color: var(--muted);
       font-size: 12px;
       line-height: 1.55;
+      white-space: pre-wrap;
       overflow-wrap: anywhere;
     }
 
@@ -3091,6 +3092,11 @@
       return text.length > length ? text.slice(0, length) + "..." : text;
     }
 
+    function shortBreaks(value, length = 220) {
+      const text = String(value || "").replace(/[ \t]+/g, " ").replace(/[ \t]*\n[ \t]*/g, "\n").trim();
+      return text.length > length ? text.slice(0, length) + "..." : text;
+    }
+
     function formatDateTime(value) {
       if (!value) return "-";
       const date = new Date(value);
@@ -3641,6 +3647,7 @@
           return;
         }
         currentUser = data.user;
+        normalizeActivePlatform();
         clearMysqlListPageCache();
         clearMysqlDetailCache();
         renderCurrentUser();
@@ -4019,13 +4026,13 @@
         const type = syncLogKind(log);
         const previewHtml = type === "updated"
           ? [
-              '<div class="logMeta">修改前：' + escapeHtml(short(log.beforePreview || "空（本次新增片段）", 220)) + '</div>',
-              '<div class="logMeta">修改后：' + escapeHtml(short(log.afterPreview || "空（本次删除片段）", 220)) + '</div>',
+              '<div class="logMeta">修改前：' + escapeHtml(shortBreaks(log.beforePreview || "空（本次新增片段）", 220)) + '</div>',
+              '<div class="logMeta">修改后：' + escapeHtml(shortBreaks(log.afterPreview || "空（本次删除片段）", 220)) + '</div>',
             ].join("")
           : (type === "deleted"
-            ? '<div class="logMeta">删除前：' + escapeHtml(short(log.beforePreview || log.afterPreview || "未记录", 220)) + '</div>'
+            ? '<div class="logMeta">删除前：' + escapeHtml(shortBreaks(log.beforePreview || log.afterPreview || "未记录", 220)) + '</div>'
             : (log.afterPreview
-              ? '<div class="logMeta">内容：' + escapeHtml(short(log.afterPreview, 220)) + '</div>'
+              ? '<div class="logMeta">内容：' + escapeHtml(shortBreaks(log.afterPreview, 220)) + '</div>'
               : ""));
         return '<div class="logItem">' +
           '<strong>' + escapeHtml(actionLabel) + ' · ' + escapeHtml(title) + '</strong>' +
@@ -4153,7 +4160,7 @@
                 escapeHtml(item.platformLabel || "-") + ' · ' +
                 escapeHtml(title) +
                 (item.cardId ? ' <span class="logMeta">ID：' + escapeHtml(item.cardId) + '</span>' : '') +
-                (content ? '<div class="logMeta">' + escapeHtml(short(content, 180)) + '</div>' : '') +
+                (content ? '<div class="logMeta">' + escapeHtml(shortBreaks(content, 180)) + '</div>' : '') +
               '</div>';
             }).join("")
           : (totalChanges > 0
@@ -4307,12 +4314,12 @@
         let detailHtml = "";
         if (type === "updated") {
           detailHtml =
-            '<div class="logMeta">修改前：' + escapeHtml(short(log.beforePreview || "空（本次新增片段）", 260)) + '</div>' +
-            '<div class="logMeta">修改后：' + escapeHtml(short(log.afterPreview || "空（本次删除片段）", 260)) + '</div>';
+            '<div class="logMeta">修改前：' + escapeHtml(shortBreaks(log.beforePreview || "空（本次新增片段）", 260)) + '</div>' +
+            '<div class="logMeta">修改后：' + escapeHtml(shortBreaks(log.afterPreview || "空（本次删除片段）", 260)) + '</div>';
         } else if (type === "deleted") {
-          detailHtml = '<div class="logMeta">删除前：' + escapeHtml(short(log.beforePreview || log.afterPreview || "未记录", 260)) + '</div>';
+          detailHtml = '<div class="logMeta">删除前：' + escapeHtml(shortBreaks(log.beforePreview || log.afterPreview || "未记录", 260)) + '</div>';
         } else if (type === "added") {
-          detailHtml = '<div class="logMeta">内容：' + escapeHtml(short(log.afterPreview || log.beforePreview || "未记录", 260)) + '</div>';
+          detailHtml = '<div class="logMeta">内容：' + escapeHtml(shortBreaks(log.afterPreview || log.beforePreview || "未记录", 260)) + '</div>';
         }
         return '<button class="manualLogCard ' + typeClass + '" type="button" data-type="' + escapeHtml(type) + '" data-platform-id="' + escapeHtml(log.platformId || "") + '" data-card-id="' + escapeHtml(log.cardId || "") + '">' +
           '<span class="syncChangeTag ' + typeClass + '">' + typeText + '</span> ' +
@@ -6495,6 +6502,9 @@ async function refreshTanyuConfigStatus(item = selectedItem(), options = {}) {
             if (chunk.ok === true && typeof chunk.result === "string") {
               settled = true;
               finalResult = chunk.result;
+              if (/[\uFFFD]/.test(finalResult)) {
+                throw new Error("模型返回内容包含乱码字符（乱码），已拦截，请点击重试重新生成。");
+              }
               if (liveMatches()) {
                 const liveInput = document.getElementById("resultInput") || resultInput;
                 liveInput.value = finalResult;
@@ -6506,6 +6516,9 @@ async function refreshTanyuConfigStatus(item = selectedItem(), options = {}) {
         if (!settled || !finalResult) {
           if (fullText.trim()) {
             finalResult = fullText;
+            if (/[\uFFFD]/.test(finalResult)) {
+              throw new Error("模型返回内容包含乱码字符（乱码），已拦截，请点击重试重新生成。");
+            }
           }
           if (!finalResult) {
             throw new Error("模型返回内容不含完整话术结构（可能只输出了思考过程），已跳过，请点击重试。");
@@ -6806,7 +6819,7 @@ function init() {
     function focusKnowledgeCard(platformId, cardId) {
       const item = itemMapByIdentity.get(realtimeIdentity(platformId, cardId));
       if (mysqlRuntimeEnabled && !item) {
-        activePlatform = platformId || "all";
+        activePlatform = safePlatformId(platformId);
         clearSearchInput({ schedule: false });
         searchTouched = true;
         searchFocused = false;
@@ -6829,7 +6842,7 @@ function init() {
         toast("这张知识卡片当前不在列表中，可能已删除或没有权限查看");
         return false;
       }
-      activePlatform = item.platformId || "all";
+      activePlatform = safePlatformId(item.platformId);
       clearSearchInput({ schedule: false });
       searchTouched = false;
       searchFocused = false;
@@ -6848,7 +6861,7 @@ function init() {
     }
 
     function resetFilters() {
-      activePlatform = "all";
+      activePlatform = defaultPlatformId();
       currentPage = 1;
       clearSearchInput({ schedule: false });
       searchTouched = false;
@@ -6867,6 +6880,40 @@ function init() {
       var perms = Array.isArray(currentUser.permissions) ? currentUser.permissions.map(String) : [];
       if (!perms.length) return [];
       return platforms.filter(function(p) { return perms.includes(String(p.platformId)); });
+    }
+
+    function canAccessAllPlatforms() {
+      if (!currentUser) return true;
+      if (currentUser.role === "admin") return true;
+      var perms = Array.isArray(currentUser.permissions) ? currentUser.permissions.map(String) : [];
+      return perms.includes("*");
+    }
+
+    function defaultPlatformId() {
+      if (canAccessAllPlatforms()) return "all";
+      var visible = visiblePlatforms();
+      return visible.length ? String(visible[0].platformId) : "all";
+    }
+
+    function normalizeActivePlatform() {
+      if (canAccessAllPlatforms()) return;
+      var visible = visiblePlatforms();
+      var current = String(activePlatform || "");
+      if (!visible.length) {
+        activePlatform = "all";
+        return;
+      }
+      if (current === "all" || !visible.some(function(p) { return String(p.platformId) === current; })) {
+        activePlatform = String(visible[0].platformId);
+      }
+    }
+
+    function safePlatformId(platformId) {
+      if (canAccessAllPlatforms()) return platformId || "all";
+      var id = String(platformId || "");
+      var visible = visiblePlatforms();
+      if (id && visible.some(function(p) { return String(p.platformId) === id; })) return id;
+      return defaultPlatformId();
     }
 
     function platformLabelFor(platformId) {
@@ -6931,20 +6978,25 @@ function init() {
     }
 
     function renderPlatforms() {
+      if (!currentUser) {
+        if (el.platforms) el.platforms.innerHTML = "";
+        return;
+      }
       const criteria = currentFilterCriteria();
       const stats = platformFilterStats(criteria);
-      const buttons = [
-        '<button class="platformButton' + (activePlatform === "all" ? " active" : "") + '" data-platform="all" type="button">' +
-          '<b>全部平台</b><span>' + number(stats.all.knowledgeCount) + ' 张知识卡片</span></button>',
-        ...visiblePlatforms().map((platform) => {
-          const active = activePlatform === platform.platformId ? " active" : "";
-          const platformStats = stats.byPlatform.get(platform.platformId) || { knowledgeCount: 0, noQaCardCount: 0 };
-          return '<button class="platformButton' + active + '" data-platform="' + escapeHtml(platform.platformId) + '" type="button">' +
-            '<b>' + escapeHtml(platform.platformLabel) + '</b>' +
-            '<span>' + number(platformStats.knowledgeCount) + ' 张知识卡片</span>' +
-          '</button>';
-        }),
-      ];
+      const buttons = [];
+      if (canAccessAllPlatforms()) {
+        buttons.push('<button class="platformButton' + (activePlatform === "all" ? " active" : "") + '" data-platform="all" type="button">' +
+          '<b>全部平台</b><span>' + number(stats.all.knowledgeCount) + ' 张知识卡片</span></button>');
+      }
+      visiblePlatforms().forEach((platform) => {
+        const active = activePlatform === platform.platformId ? " active" : "";
+        const platformStats = stats.byPlatform.get(platform.platformId) || { knowledgeCount: 0, noQaCardCount: 0 };
+        buttons.push('<button class="platformButton' + active + '" data-platform="' + escapeHtml(platform.platformId) + '" type="button">' +
+          '<b>' + escapeHtml(platform.platformLabel) + '</b>' +
+          '<span>' + number(platformStats.knowledgeCount) + ' 张知识卡片</span>' +
+        '</button>');
+      });
       el.platforms.innerHTML = buttons.join("");
       el.platforms.querySelectorAll(".platformButton").forEach((button) => {
         button.addEventListener("click", () => {
@@ -7668,7 +7720,7 @@ function init() {
         '<div class="pairList">' + cards.map((card, index) => {
           const selected = selectedChunkTargetValue(item) === card.value ? " selected" : "";
           const badge = card.oaFlag
-            ? '<span class="badge blue">OA</span>'
+            ? '<span class="badge blue">QA</span>'
             : '';
           const body = escapeAnswerHtml(card.rawContent || (card.type === "qa" ? card.a : "") || "-");
           return '<div class="pairCard clickable' + selected + '" data-chunk-target="' + card.value + '" role="button" tabindex="0">' +
